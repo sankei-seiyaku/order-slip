@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 受注票を表示するだけのページ(新規顧客受注。2026-12-14)。
+     中身はアドレスの # のうしろにあり、ブラウザはそれをサーバーに送らない。
+     このページはほかのファイルも外のサービスも読みに行かない(下の決まりで止めている)。
+     外の置き場に、このファイル1つをそのまま置いて使える。 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>受注票</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif; color: #222; background: #f3f1ec; line-height: 1.6; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px; }
+  .sheet { background: #fff; border-radius: 10px; padding: 20px 18px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; text-align: center; letter-spacing: .3em; }
+  .thanks { text-align: center; font-size: .95rem; margin: 0 0 16px; }
+  dl { display: grid; grid-template-columns: 7.5em 1fr; gap: 4px 10px; margin: 0 0 16px; font-size: .95rem; }
+  dt { color: #666; }
+  dd { margin: 0; word-break: break-all; }
+  h2 { font-size: 1rem; border-bottom: 2px solid #333; padding-bottom: 2px; margin: 18px 0 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  th, td { padding: 6px 4px; border-bottom: 1px solid #e3e0d8; vertical-align: top; }
+  th { text-align: left; color: #666; font-weight: normal; font-size: .82rem; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  .totals { margin-top: 10px; font-size: .95rem; }
+  .totals div { display: flex; justify-content: space-between; padding: 2px 4px; }
+  .totals .grand { font-size: 1.2rem; font-weight: bold; border-top: 2px solid #333; margin-top: 4px; padding-top: 6px; }
+  .note { white-space: pre-wrap; font-size: .95rem; }
+  .company { margin-top: 20px; font-size: .88rem; color: #444; border-top: 1px dashed #bbb; padding-top: 10px; }
+  .save { margin: 16px 0 0; padding: 12px; background: #fff7d6; border-radius: 8px; font-size: .9rem; }
+  .save button { margin-top: 8px; font-size: 1rem; padding: 8px 16px; border-radius: 6px; border: 1px solid #888; background: #fff; }
+  .error { background: #fff; padding: 20px; border-radius: 10px; }
+  @media print { body { background: #fff; } .save { display: none; } .sheet { box-shadow: none; padding: 0; } }
+</style>
+</head>
+<body>
+<main id="root"><p>読み込んでいます…</p></main>
+<script>
+(function () {
+  var root = document.getElementById('root');
+  var DELIVERY = { onsite: 'その場でお渡し', ship: '本社から発送' };
+
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    if (attrs) for (var k in attrs) node.setAttribute(k, attrs[k]);
+    (children || []).forEach(function (c) {
+      if (c === null || c === undefined || c === '') return;
+      node.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
+    });
+    return node;
+  }
+  function yen(n) { return n === null || n === undefined ? '—' : Number(n).toLocaleString('ja-JP') + '円'; }
+  function day(d) {
+    if (!d) return '';
+    var p = d.split('-');
+    var w = '日月火水木金土'.charAt(new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).getDay());
+    return Number(p[0]) + '年' + Number(p[1]) + '月' + Number(p[2]) + '日（' + w + '）';
+  }
+  function fail(message) {
+    root.innerHTML = '';
+    root.appendChild(el('div', { class: 'error' }, [el('h1', null, ['受注票']), el('p', null, [message])]));
+  }
+  function bytesOf(b64url) {
+    var b64 = b64url.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    var bin = atob(b64);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+  function decode(text) {
+    if (text.charAt(0) !== '1') return Promise.reject(new Error('form'));
+    var bytes = bytesOf(text.slice(2));
+    if (text.charAt(1) === 'j') return Promise.resolve(JSON.parse(new TextDecoder().decode(bytes)));
+    if (text.charAt(1) !== 'z') return Promise.reject(new Error('form'));
+    if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('old'));
+    var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Response(stream).text().then(JSON.parse);
+  }
+
+  function render(d) {
+    var inclusive = d.tx === 'inclusive';
+    var shop = d.s || [];
+    var company = d.c || [];
+    var info = el('dl', null, [
+      el('dt', null, ['受注番号']), el('dd', null, [d.n]),
+      el('dt', null, ['受注日']), el('dd', null, [day(d.d)]),
+      el('dt', null, ['お渡し']), el('dd', null, [DELIVERY[d.dl] || '']),
+      d.dl === 'ship' ? el('dt', null, ['到着希望日']) : null,
+      d.dl === 'ship' ? el('dd', null, [d.a ? day(d.a) : '指定なし']) : null,
+      el('dt', null, ['お支払い方法']), el('dd', null, [d.p]),
+    ]);
+    var customer = el('dl', null, [
+      el('dt', null, ['店名']), el('dd', null, [shop[0]]),
+      shop[1] ? el('dt', null, ['ご担当']) : null, shop[1] ? el('dd', null, [shop[1] + ' 様']) : null,
+      el('dt', null, ['ご住所']), el('dd', null, [(shop[2] ? '〒' + shop[2] + ' ' : '') + (shop[3] || '')]),
+      el('dt', null, ['お電話']), el('dd', null, [shop[4]]),
+    ]);
+    var rows = (d.l || []).map(function (l) {
+      return el('tr', null, [
+        el('td', null, [l[0]]),
+        el('td', { class: 'num' }, [Number(l[1]).toLocaleString('ja-JP') + (l[2] || '')]),
+        el('td', { class: 'num' }, [yen(l[3])]),
+        el('td', { class: 'num' }, [yen(l[4])]),
+      ]);
+    });
+    var items = el('table', null, [
+      el('thead', null, [el('tr', null, [el('th', null, ['品名']), el('th', { class: 'num' }, ['数量']), el('th', { class: 'num' }, ['単価']), el('th', { class: 'num' }, ['金額'])])]),
+      el('tbody', null, rows),
+    ]);
+    var t = d.t || [0, 0, 0];
+    var taxLines = (d.tr || []).map(function (r) {
+      return el('div', null, [el('span', null, [(inclusive ? 'うち消費税（' : '消費税（') + r[0] + '%）']), el('span', null, [yen(r[1])])]);
+    });
+    var totals = el('div', { class: 'totals' }, [
+      el('div', null, [el('span', null, ['品物の合計（' + (inclusive ? '税込' : '税別') + '）']), el('span', null, [yen(t[0])])]),
+      d.sh === null || d.sh === undefined ? null : el('div', null, [el('span', null, ['送料（' + (inclusive ? '税込' : '税別') + '）']), el('span', null, [d.sh ? yen(d.sh) : '無料'])]),
+    ].concat(taxLines, [el('div', { class: 'grand' }, [el('span', null, ['合計（税込）']), el('span', null, [yen(t[2])])])]));
+    var sheet = el('div', { class: 'sheet' }, [
+      el('h1', null, ['受注票']),
+      el('p', { class: 'thanks' }, ['このたびはご注文いただき、ありがとうございます。下記のとおり承りました。']),
+      info,
+      el('h2', null, ['お客様']),
+      customer,
+      el('h2', null, ['ご注文の品物']),
+      items,
+      totals,
+      d.m ? el('h2', null, ['備考']) : null,
+      d.m ? el('p', { class: 'note' }, [d.m]) : null,
+      el('div', { class: 'company' }, [
+        el('div', null, [company[0] || '']),
+        company[1] || company[2] ? el('div', null, [(company[1] ? '〒' + company[1] + ' ' : '') + (company[2] || '')]) : null,
+        company[3] ? el('div', null, ['TEL ' + company[3]]) : null,
+        d.e ? el('div', null, ['担当 ' + d.e]) : null,
+      ]),
+    ]);
+    var printButton = el('button', { type: 'button' }, ['印刷・PDFで保存']);
+    printButton.addEventListener('click', function () { window.print(); });
+    root.innerHTML = '';
+    root.appendChild(sheet);
+    root.appendChild(el('div', { class: 'save' }, [
+      el('div', null, ['この画面は控えです。スクリーンショットで保存するか、下のボタンからPDFにして保存してください。']),
+      printButton,
+    ]));
+    document.title = '受注票 ' + d.n;
+  }
+
+  // 同じタブで別の受注票を開いたとき(# のうしろだけ変わる)も、描き直す
+  window.addEventListener('hashchange', function () { location.reload(); });
+  var hash = decodeURIComponent((location.hash || '').slice(1));
+  if (!hash) return fail('受注票の中身がありません。QRコードを読み直してください。');
+  decode(hash).then(render, function (err) {
+    fail(err && err.message === 'old'
+      ? 'お使いのスマホのブラウザでは表示できませんでした。担当の営業にお知らせください。'
+      : '受注票を読み取れませんでした。QRコードを読み直してください。');
+  });
+})();
+</script>
+</body>
+</html>
