@@ -33,6 +33,8 @@
   .company { margin-top: 20px; font-size: .88rem; color: #444; border-top: 1px dashed #bbb; padding-top: 10px; }
   .save { margin: 16px 0 0; padding: 12px; background: #fff7d6; border-radius: 8px; font-size: .9rem; }
   .save button { margin-top: 8px; font-size: 1rem; padding: 8px 16px; border-radius: 6px; border: 1px solid #888; background: #fff; }
+  .howto { margin: 10px 0 0; padding-left: 1.2em; font-size: .85rem; color: #444; }
+  .howto li { margin: 3px 0; }
   .error { background: #fff; padding: 20px; border-radius: 10px; }
   /* 領収書(2026-12-14) */
   .to { font-size: 1.15rem; border-bottom: 1px solid #333; padding-bottom: 2px; margin: 8px 0 14px; }
@@ -152,8 +154,17 @@
     root.appendChild(el('div', { class: 'save' }, [
       el('div', null, ['この画面は控えです。スクリーンショットで保存するか、下のボタンからPDFにして保存してください。']),
       printButton,
+      howToPdf(),
     ]));
     document.title = '受注票 ' + d.n;
+  }
+
+  // PDFにする手順(2026-12-14)。iPhoneは「プリンタ」にPDFが出ないので迷いやすい
+  function howToPdf() {
+    return el('ul', { class: 'howto' }, [
+      el('li', null, ['iPhoneの方：ボタンを押して「許可」→ 印刷の画面のいちばん上にある共有のマーク（四角から上に矢印）→「\"ファイル\"に保存」でPDFになります。']),
+      el('li', null, ['Androidの方：ボタンを押して、プリンタの所で「PDF形式で保存」を選んでください。']),
+    ]);
   }
 
   // 同じタブで別の受注票を開いたとき(# のうしろだけ変わる)も、描き直す
@@ -216,6 +227,7 @@
     root.appendChild(el('div', { class: 'save' }, [
       el('div', null, ['この画面が領収書です。スクリーンショットで保存するか、下のボタンからPDFにして保存してください。']),
       printButton,
+      howToPdf(),
     ]));
     document.title = '領収書 ' + d.n;
   }
